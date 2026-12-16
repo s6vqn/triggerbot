@@ -308,9 +308,10 @@ local A = {
     Enabled = false,
     ToggleKey = Enum.KeyCode.U,
     Sensitivity = 5,       -- 1 (mabagal/banayad) hanggang 10 (mabilis humatak). Ito lang ang babaguhin mo.
-    MaxDegPerSec = 720,    -- safety cap ng bilis ng pag-ikot ng camera
+    MaxDegPerSec = 150,    -- limit ng bilis ng pag-ikot (mas mababa = mas smooth, walang flick)
+    EaseInTime = 0.35,     -- segundo: dahan-dahang lumalakas ang hatak pagka-attach
     FOV = 90,
-    TargetPart = "Torso",  -- R15: UpperTorso (auto fallback)
+    TargetPart = "Head",   -- Head default. Puwede ring "Torso" / "UpperTorso"
     LeadTime = 0.1,        -- prediction: 0 = off
     TeamCheck = true,
     ShowNPCs = true,
@@ -318,6 +319,8 @@ local A = {
     ShowFOVCircle = true,
     CircleColor = Color3.fromRGB(255, 0, 0),
     AttachRadius = 25,     -- px: gaano kalapit ang crosshair para mag-attach
+    BreakSpeed = 12,       -- px/frame ng mouse: kapag mas mabilis ang hila mo, bibitaw ang aim (ikaw ang masusunod)
+    BreakCooldown = 0.5,   -- segundo bago ulit mag-attach pagkatapos bumitaw
     SwitchMargin = 30,     -- px: lilipat lang sa ibang target kapag mas malapit ito ng ganito sa crosshair
 }
 
@@ -345,9 +348,12 @@ local function updateCircle()
 end
 
 local currentTarget = nil
+local engagedAt = 0
+local releaseUntil = 0
 
 local function getPart(model)
-    return model:FindFirstChild(A.TargetPart) or model:FindFirstChild("UpperTorso")
+    return model:FindFirstChild(A.TargetPart) or model:FindFirstChild("Head")
+        or model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso")
         or model:FindFirstChild("HumanoidRootPart")
 end
 
@@ -432,6 +438,7 @@ local function pickTarget(camPos)
     if best then
         if not currentTarget or (curD and bestD + A.SwitchMargin < curD) then
             currentTarget = {model = best.model, part = best.part}
+            engagedAt = os.clock()
         end
     end
     return currentTarget
@@ -447,6 +454,14 @@ local function aimStep(dt)
     local cam = workspace.CurrentCamera
     if not cam then return end
     local camPos = cam.CFrame.Position
+
+    -- manual override: kapag hinila mo ang mouse, bibitaw ang hatak
+    local okD, md = pcall(function() return UIS:GetMouseDelta() end)
+    if okD and md and md.Magnitude > A.BreakSpeed then
+        currentTarget = nil
+        releaseUntil = os.clock() + A.BreakCooldown
+    end
+    if os.clock() < releaseUntil then return end
 
     local t = pickTarget(camPos)
     if not t then return end
@@ -466,9 +481,11 @@ local function aimStep(dt)
     if angle < 1e-4 then return end
 
     -- frame-rate independent: palaging bumabalik sa torso, Sensitivity ang bilis
-    local k = math.clamp(A.Sensitivity, 1, 10) * 1.5
-    local alpha = 1 - math.exp(-k * dt)
-    local step = math.min(angle * alpha, math.rad(A.MaxDegPerSec) * dt)
+    local k = math.clamp(A.Sensitivity, 1, 10) * 0.7
+    local ease = math.clamp((os.clock() - engagedAt) / math.max(A.EaseInTime, 0.01), 0, 1)
+    ease = ease * ease * (3 - 2 * ease) -- smoothstep: walang biglaang flick
+    local alpha = 1 - math.exp(-k * ease * dt)
+    local step = math.min(angle * alpha, math.rad(A.MaxDegPerSec) * ease * dt)
 
     cam.CFrame = CFrame.new(camPos) * current.Rotation:Lerp(goal.Rotation, step / angle)
 end
