@@ -72,8 +72,15 @@ local function tryAdd(inst)
         if m and m:IsA("Model") then models[m] = true end
     end
 end
-for _, d in ipairs(workspace:GetDescendants()) do tryAdd(d) end
 local cAdded = workspace.DescendantAdded:Connect(tryAdd)
+task.spawn(function()
+    local n = 0
+    for _, d in ipairs(workspace:GetDescendants()) do
+        tryAdd(d)
+        n += 1
+        if n % 1500 == 0 then task.wait() end -- iwas freeze/hitch sa load
+    end
+end)
 
 local function create(model)
     local hl = Instance.new("Highlight")
@@ -350,6 +357,8 @@ end
 local currentTarget = nil
 local engagedAt = 0
 local releaseUntil = 0
+local lastWall, wallOk = 0, true
+local lastScan = 0
 
 local function getPart(model)
     return model:FindFirstChild(A.TargetPart) or model:FindFirstChild("Head")
@@ -416,9 +425,16 @@ local function pickTarget(camPos)
             local sp, onScreen = cam:WorldToViewportPoint(p.Position)
             if onScreen then
                 local d = (Vector2.new(sp.X, sp.Y) - center).Magnitude
-                if d <= A.FOV and (not A.WallCheck or visibleFrom(camPos, p, m)) then
-                    keep = true
-                    curD = d
+                if d <= A.FOV then
+                    local now = os.clock()
+                    if A.WallCheck and now - lastWall >= 0.1 then
+                        lastWall = now
+                        wallOk = visibleFrom(camPos, p, m)
+                    end
+                    if not A.WallCheck or wallOk then
+                        keep = true
+                        curD = d
+                    end
                 end
             end
         end
@@ -427,6 +443,9 @@ local function pickTarget(camPos)
 
     -- 2) lumipat lang kung sadyang itinutok mo sa iba (mas malapit sa crosshair)
     local best, bestD = nil, math.huge
+    local now2 = os.clock()
+    if now2 - lastScan < 0.08 then return currentTarget end
+    lastScan = now2
     for _, c in ipairs(candidates(camPos, cam, center)) do
         if c.d <= A.AttachRadius and c.d < bestD
             and (not currentTarget or c.model ~= currentTarget.model)
@@ -439,6 +458,7 @@ local function pickTarget(camPos)
         if not currentTarget or (curD and bestD + A.SwitchMargin < curD) then
             currentTarget = {model = best.model, part = best.part}
             engagedAt = os.clock()
+            lastWall, wallOk = os.clock(), true
         end
     end
     return currentTarget
