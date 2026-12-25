@@ -1,6 +1,6 @@
 -- =============================================================
---  DROPZONE METHODS + SCRIPT (final merged + soft aimbot)
---  K = ESP ON/OFF | Y = Recoil ON/OFF | U = Soft Aim ON/OFF
+--  DROPZONE METHODS + SCRIPT (FINAL)
+--  K = ESP | Y = Recoil | U = Soft Aim | Shift = Sprint +2%
 -- =============================================================
 
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -11,9 +11,7 @@ local LP = Players.LocalPlayer
 while not LP do task.wait() LP = Players.LocalPlayer end
 LP:WaitForChild("PlayerGui")
 
-----------------------------------------------------------------
--- 1) CLEANUP NG LUMANG RUN
-----------------------------------------------------------------
+-- ============ 1) CLEANUP OLD RUN ============
 if getgenv then
     for _, k in ipairs({"__CamlockEspCleanup", "__CamlockCleanup", "__ChamsCleanup"}) do
         if getgenv()[k] then pcall(getgenv()[k]) end
@@ -43,9 +41,7 @@ holder.Name = "ChamsHolder"
 local okH2 = pcall(function() holder.Parent = (gethui and gethui()) or game:GetService("CoreGui") end)
 if not okH2 then holder.Parent = LP:WaitForChild("PlayerGui") end
 
-----------------------------------------------------------------
--- 3) ESP / CHAMS  (K = ON/OFF)
-----------------------------------------------------------------
+-- ============ 2) ESP / CHAMS (K) ============
 local E = {
     Enabled = true,
     ToggleKey = Enum.KeyCode.K,
@@ -78,7 +74,7 @@ task.spawn(function()
     for _, d in ipairs(workspace:GetDescendants()) do
         tryAdd(d)
         n += 1
-        if n % 1500 == 0 then task.wait() end -- iwas freeze/hitch sa load
+        if n % 1500 == 0 then task.wait() end
     end
 end)
 
@@ -224,9 +220,7 @@ end
 
 RunService:BindToRenderStep("ChamsStep", Enum.RenderPriority.Camera.Value + 2, function(dt) pcall(espStep, dt) end)
 
-----------------------------------------------------------------
--- 4) RECOIL (bawas) - Y = ON/OFF
-----------------------------------------------------------------
+-- ============ 3) RECOIL REDUCTION (Y) ============
 local R = {
     Enabled = true,
     Scale = 0.7,
@@ -285,53 +279,43 @@ local function recoilApply()
     local RS = game:GetService("ReplicatedStorage")
     local mod = RS:FindFirstChild("RecoilPatterns", true)
     if not mod then
-        warn("[Recoil] Hindi nahanap ang RecoilPatterns sa larong ito.")
+        warn("[Recoil] RecoilPatterns not found in this game.")
         return
     end
     local ok, data = pcall(require, mod)
     if not ok or type(data) ~= "table" then
-        warn("[Recoil] Hindi ma-require ang RecoilPatterns:", ok and type(data) or data)
+        warn("[Recoil] Could not require RecoilPatterns:", ok and type(data) or data)
         return
     end
     local okS, count = pcall(recoilScale, data)
-    print(okS and string.format("[Recoil] Nabawasan ang %d na value (x%s). I-equip ulit ang baril kung walang pagbabago.", count, tostring(R.Scale))
+    print(okS and string.format("[Recoil] Reduced %d values (x%s). Re-equip your gun if nothing changed.", count, tostring(R.Scale))
         or ("[Recoil] Error: " .. tostring(count)))
 end
 
 if getgenv then getgenv().RecoilRestore = recoilRestore end
 pcall(recoilApply)
 
-----------------------------------------------------------------
--- 5) SOFT AIMBOT - U = ON/OFF
---    Soft/sticky: humahatak pabalik sa torso. Sensitivity 1-10.
---    Ngunit:
---    - hindi lalabas sa FOV circle
---    - hindi nag-i-switch ng target nang kusa (lilipat lang
---      kapag sadyang itinutok mo sa iba — player o NPC)
---    - may wall check
---    - may velocity lead (smooth tracking habang tumatakbo)
-----------------------------------------------------------------
+-- ============ 4) SOFT AIMBOT (U) ============
 local A = {
     Enabled = false,
     ToggleKey = Enum.KeyCode.U,
-    Sensitivity = 5,       -- 1 (mabagal/banayad) hanggang 10 (mabilis humatak). Ito lang ang babaguhin mo.
-    MaxDegPerSec = 150,    -- limit ng bilis ng pag-ikot (mas mababa = mas smooth, walang flick)
-    EaseInTime = 0.35,     -- segundo: dahan-dahang lumalakas ang hatak pagka-attach
+    Sensitivity = 5,
+    MaxDegPerSec = 150,
+    EaseInTime = 0.35,
     FOV = 90,
-    TargetPart = "Head",   -- Head default. Puwede ring "Torso" / "UpperTorso"
-    LeadTime = 0.1,        -- prediction: 0 = off
+    TargetPart = "Head",
+    LeadTime = 0.1,
     TeamCheck = true,
     ShowNPCs = true,
     WallCheck = true,
     ShowFOVCircle = true,
     CircleColor = Color3.fromRGB(255, 0, 0),
-    AttachRadius = 25,     -- px: gaano kalapit ang crosshair para mag-attach
-    BreakSpeed = 12,       -- px/frame ng mouse: kapag mas mabilis ang hila mo, bibitaw ang aim (ikaw ang masusunod)
-    BreakCooldown = 0.5,   -- segundo bago ulit mag-attach pagkatapos bumitaw
-    SwitchMargin = 30,     -- px: lilipat lang sa ibang target kapag mas malapit ito ng ganito sa crosshair
+    AttachRadius = 25,
+    BreakSpeed = 12,
+    BreakCooldown = 0.5,
+    SwitchMargin = 30,
 }
 
--- FOV circle visual
 local fovCircle = nil
 if Drawing then
     pcall(function()
@@ -414,7 +398,6 @@ local function pickTarget(camPos)
     if not cam then return nil end
     local center = cam.ViewportSize / 2
 
-    -- 1) sticky: panatilihin ang target kung buhay, nasa FOV at walang pader
     local curD = nil
     if currentTarget then
         local m = currentTarget.model
@@ -441,7 +424,6 @@ local function pickTarget(camPos)
         if not keep then currentTarget = nil end
     end
 
-    -- 2) lumipat lang kung sadyang itinutok mo sa iba (mas malapit sa crosshair)
     local best, bestD = nil, math.huge
     local now2 = os.clock()
     if now2 - lastScan < 0.08 then return currentTarget end
@@ -475,7 +457,6 @@ local function aimStep(dt)
     if not cam then return end
     local camPos = cam.CFrame.Position
 
-    -- manual override: kapag hinila mo ang mouse, bibitaw ang hatak
     local okD, md = pcall(function() return UIS:GetMouseDelta() end)
     if okD and md and md.Magnitude > A.BreakSpeed then
         currentTarget = nil
@@ -500,24 +481,85 @@ local function aimStep(dt)
     local angle = math.acos(math.clamp(current.LookVector:Dot(goal.LookVector), -1, 1))
     if angle < 1e-4 then return end
 
-    -- frame-rate independent: palaging bumabalik sa torso, Sensitivity ang bilis
     local k = math.clamp(A.Sensitivity, 1, 10) * 0.7
     local ease = math.clamp((os.clock() - engagedAt) / math.max(A.EaseInTime, 0.01), 0, 1)
-    ease = ease * ease * (3 - 2 * ease) -- smoothstep: walang biglaang flick
+    ease = ease * ease * (3 - 2 * ease)
     local alpha = 1 - math.exp(-k * ease * dt)
     local step = math.min(angle * alpha, math.rad(A.MaxDegPerSec) * ease * dt)
 
     cam.CFrame = CFrame.new(camPos) * current.Rotation:Lerp(goal.Rotation, step / angle)
 end
 
--- guard: hindi mag-crash kahit may problemang sa service
 pcall(function()
     RunService:BindToRenderStep("SoftAimStep", Enum.RenderPriority.Last.Value, function(dt) pcall(aimStep, dt) end)
 end)
 
-----------------------------------------------------------------
--- 6) ISANG INPUT HANDLER (K = ESP, Y = Recoil, U = SoftAim)
-----------------------------------------------------------------
+-- ============ 5) SPRINT SPEED BOOST (+2%) DUAL MODE ============
+local SPD = {
+    Percent = 2,
+    SprintKey = Enum.KeyCode.LeftShift,
+    OriginalWalk = nil,
+    held = false,
+    toggled = false,
+    boosted = false,
+    hum = nil,
+}
+
+local function getHumanoid()
+    local char = LP.Character
+    if not char then return nil end
+    return char:FindFirstChildOfClass("Humanoid")
+end
+
+SPD.charConn = LP.CharacterAdded:Connect(function(c)
+    task.wait(0.5)
+    SPD.hum = c:FindFirstChildOfClass("Humanoid")
+    SPD.boosted = false
+    SPD.held = false
+    SPD.toggled = false
+    SPD.OriginalWalk = nil
+end)
+if LP.Character then SPD.hum = LP.Character:FindFirstChildOfClass("Humanoid") end
+
+local function updateBoost()
+    local hum = SPD.hum or getHumanoid()
+    if not hum then return end
+    SPD.hum = hum
+
+    local want = SPD.held or SPD.toggled
+
+    if want and not SPD.boosted then
+        if not SPD.OriginalWalk or SPD.OriginalWalk <= 0 then
+            SPD.OriginalWalk = hum.WalkSpeed
+        end
+        hum.WalkSpeed = SPD.OriginalWalk * (1 + (SPD.Percent / 100))
+        SPD.boosted = true
+        print(string.format("[Speed] Sprint ON: %.2f -> %.2f (+%d%%)", SPD.OriginalWalk, hum.WalkSpeed, SPD.Percent))
+    elseif not want and SPD.boosted then
+        if SPD.OriginalWalk then hum.WalkSpeed = SPD.OriginalWalk end
+        SPD.boosted = false
+        print(string.format("[Speed] Sprint OFF: back to %.2f", hum.WalkSpeed))
+    end
+end
+
+SPD.keyConn = UIS.InputBegan:Connect(function(input, gpe)
+    if gpe then return end
+    if input.KeyCode == SPD.SprintKey then
+        SPD.held = true
+        SPD.toggled = not SPD.toggled
+        updateBoost()
+    end
+end)
+SPD.keyEndConn = UIS.InputEnded:Connect(function(input)
+    if input.KeyCode == SPD.SprintKey then
+        SPD.held = false
+        updateBoost()
+    end
+end)
+
+print(string.format("[Speed] Dual sprint boost ready: +%d%% (hold Shift OR toggle Shift)", SPD.Percent))
+
+-- ============ 6) INPUT HANDLER (K / Y / U) ============
 local inputConn = UIS.InputBegan:Connect(function(input, gpe)
     if gpe then return end
     if input.KeyCode == E.ToggleKey then
@@ -535,9 +577,7 @@ local inputConn = UIS.InputBegan:Connect(function(input, gpe)
     end
 end)
 
-----------------------------------------------------------------
--- 7) CLEANUP
-----------------------------------------------------------------
+-- ============ 7) CLEANUP ============
 if getgenv then
     getgenv().__CamlockEspCleanup = function()
         pcall(function() RunService:UnbindFromRenderStep("ChamsStep") end)
@@ -547,14 +587,25 @@ if getgenv then
         holder:Destroy()
         recoilRestore()
         if fovCircle then pcall(function() fovCircle:Remove() end) end
+        pcall(function()
+            SPD.held = false
+            SPD.toggled = false
+            updateBoost()
+            local h = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+            if h and SPD.OriginalWalk then
+                h.WalkSpeed = SPD.OriginalWalk
+            end
+        end)
+        if SPD.charConn then pcall(function() SPD.charConn:Disconnect() end) end
+        if SPD.keyConn then pcall(function() SPD.keyConn:Disconnect() end) end
+        if SPD.keyEndConn then pcall(function() SPD.keyEndConn:Disconnect() end) end
     end
 end
 
--- FPS restore ng lumang run
 if getgenv then
     if getgenv().__FpsRestore then pcall(getgenv().__FpsRestore) getgenv().__FpsRestore = nil end
     if getgenv().__FpsConn then pcall(function() getgenv().__FpsConn:Disconnect() end) getgenv().__FpsConn = nil end
 end
 
 -- LOAD MESSAGE
-print("[ESP] Loaded. K = ESP ON/OFF, Y = recoil ON/OFF, U = SoftAim ON/OFF.")
+print("[ESP] Loaded. K = ESP ON/OFF, Y = Recoil ON/OFF, U = SoftAim ON/OFF, Shift = Sprint +2% (hold or toggle).")
