@@ -1,6 +1,6 @@
 -- =============================================================
---  DROPZONE METHODS + SCRIPT (FINAL)
---  K = ESP | Y = Recoil | U = Soft Aim | Shift = Sprint +2%
+--  DROPZONE METHODS + SCRIPT (FINAL v2)
+--  K = ESP | Y = Recoil | U = Soft Aim | Shift = Sprint +2.5%
 -- =============================================================
 
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -494,15 +494,20 @@ pcall(function()
     RunService:BindToRenderStep("SoftAimStep", Enum.RenderPriority.Last.Value, function(dt) pcall(aimStep, dt) end)
 end)
 
--- ============ 5) SPRINT SPEED BOOST (+2%) DUAL MODE ============
+-- ============ 5) SPRINT SPEED BOOST (+2.5%) DUAL MODE + WATCHDOG ============
+-- Works with HOLD sprint and TOGGLE sprint.
+-- The watchdog re-applies the boost every heartbeat, because many games
+-- overwrite WalkSpeed AFTER we boost (when their own sprint toggles).
+-- If the game changes the base speed (16 -> 24 sprint), we boost the NEW
+-- value instead, so the +2.5% always sits on top of the game's speed.
 local SPD = {
-    Percent = 2,
+    Percent = 2.5,
     SprintKey = Enum.KeyCode.LeftShift,
-    OriginalWalk = nil,
     held = false,
     toggled = false,
     boosted = false,
     hum = nil,
+    lastSet = nil,   -- the last WalkSpeed value WE wrote
 }
 
 local function getHumanoid()
@@ -517,30 +522,59 @@ SPD.charConn = LP.CharacterAdded:Connect(function(c)
     SPD.boosted = false
     SPD.held = false
     SPD.toggled = false
-    SPD.OriginalWalk = nil
+    SPD.lastSet = nil
 end)
 if LP.Character then SPD.hum = LP.Character:FindFirstChildOfClass("Humanoid") end
+
+local function wantBoost()
+    return SPD.held or SPD.toggled
+end
 
 local function updateBoost()
     local hum = SPD.hum or getHumanoid()
     if not hum then return end
     SPD.hum = hum
 
-    local want = SPD.held or SPD.toggled
-
-    if want and not SPD.boosted then
-        if not SPD.OriginalWalk or SPD.OriginalWalk <= 0 then
-            SPD.OriginalWalk = hum.WalkSpeed
+    if wantBoost() then
+        local cur = hum.WalkSpeed
+        -- first apply, OR the game overwrote our value -> boost on top of it
+        if not SPD.lastSet or math.abs(cur - SPD.lastSet) > 0.01 then
+            local boosted = cur * (1 + (SPD.Percent / 100))
+            hum.WalkSpeed = boosted
+            SPD.lastSet = boosted
+            if not SPD.boosted then
+                SPD.boosted = true
+                print(string.format("[Speed] Sprint ON: %.2f -> %.2f (+%.1f%%)", cur, boosted, SPD.Percent))
+            end
         end
-        hum.WalkSpeed = SPD.OriginalWalk * (1 + (SPD.Percent / 100))
-        SPD.boosted = true
-        print(string.format("[Speed] Sprint ON: %.2f -> %.2f (+%d%%)", SPD.OriginalWalk, hum.WalkSpeed, SPD.Percent))
-    elseif not want and SPD.boosted then
-        if SPD.OriginalWalk then hum.WalkSpeed = SPD.OriginalWalk end
-        SPD.boosted = false
-        print(string.format("[Speed] Sprint OFF: back to %.2f", hum.WalkSpeed))
+    else
+        if SPD.boosted then
+            SPD.boosted = false
+            -- undo exactly what we set; if the game already changed it, leave it alone
+            local cur = hum.WalkSpeed
+            if SPD.lastSet and math.abs(cur - SPD.lastSet) <= 0.01 then
+                hum.WalkSpeed = cur / (1 + (SPD.Percent / 100))
+                print(string.format("[Speed] Sprint OFF: back to %.2f", hum.WalkSpeed))
+            end
+            SPD.lastSet = nil
+        end
     end
 end
+
+-- WATCHDOG: keeps the +2.5% alive even when the game rewrites WalkSpeed
+SPD.watchdog = game:GetService("RunService").Heartbeat:Connect(function()
+    if wantBoost() and SPD.hum and SPD.hum.Parent then
+        local cur = SPD.hum.WalkSpeed
+        if not SPD.lastSet or math.abs(cur - SPD.lastSet) > 0.01 then
+            SPD.hum.WalkSpeed = cur * (1 + (SPD.Percent / 100))
+            SPD.lastSet = SPD.hum.WalkSpeed
+            if not SPD.boosted then
+                SPD.boosted = true
+                print(string.format("[Speed] Sprint ON: %.2f -> %.2f (+%.1f%%)", cur, SPD.lastSet, SPD.Percent))
+            end
+        end
+    end
+end)
 
 SPD.keyConn = UIS.InputBegan:Connect(function(input, gpe)
     if gpe then return end
@@ -557,7 +591,7 @@ SPD.keyEndConn = UIS.InputEnded:Connect(function(input)
     end
 end)
 
-print(string.format("[Speed] Dual sprint boost ready: +%d%% (hold Shift OR toggle Shift)", SPD.Percent))
+print(string.format("[Speed] Dual sprint boost ready: +%.1f%% (hold Shift OR toggle Shift)", SPD.Percent))
 
 -- ============ 6) INPUT HANDLER (K / Y / U) ============
 local inputConn = UIS.InputBegan:Connect(function(input, gpe)
@@ -591,10 +625,7 @@ if getgenv then
             SPD.held = false
             SPD.toggled = false
             updateBoost()
-            local h = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
-            if h and SPD.OriginalWalk then
-                h.WalkSpeed = SPD.OriginalWalk
-            end
+            if SPD.watchdog then SPD.watchdog:Disconnect() end
         end)
         if SPD.charConn then pcall(function() SPD.charConn:Disconnect() end) end
         if SPD.keyConn then pcall(function() SPD.keyConn:Disconnect() end) end
@@ -608,4 +639,4 @@ if getgenv then
 end
 
 -- LOAD MESSAGE
-print("[ESP] Loaded. K = ESP ON/OFF, Y = Recoil ON/OFF, U = SoftAim ON/OFF, Shift = Sprint +2% (hold or toggle).")
+print("[ESP] Loaded. K = ESP ON/OFF, Y = Recoil ON/OFF, U = SoftAim ON/OFF, Shift = Sprint +2.5% (hold or toggle).")
